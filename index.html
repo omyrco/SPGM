@@ -1,0 +1,259 @@
+<style>
+  .face-sprite-embed {
+    position: relative;
+    width: 100%;
+    min-height: 100vh;
+    overflow: hidden;
+    background: #111116;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .face-sprite-grid {
+    width: 100%;
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 1px;
+    background: #1c1c24;
+    padding: 1px;
+  }
+
+  .face-cell {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background-color: #14141a;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    background-position: 50% 50%;
+    overflow: hidden;
+  }
+
+  .face-ctrl-bar {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(17, 17, 22, 0.88);
+    border: 1px solid rgba(237, 230, 216, 0.16);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: #EDE6D8;
+    user-select: none;
+  }
+
+  .face-ctrl-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .face-ctrl-item input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 64px;
+    height: 3px;
+    background: rgba(237, 230, 216, 0.24);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .face-ctrl-item input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #E0B928;
+    cursor: pointer;
+  }
+
+  .face-ctrl-item input[type="range"]::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border: none;
+    border-radius: 50%;
+    background: #E0B928;
+    cursor: pointer;
+  }
+</style>
+
+<div class="face-sprite-embed">
+  <div class="face-sprite-grid"></div>
+
+  <div class="face-ctrl-bar">
+    <label class="face-ctrl-item">
+      <span>DENSITY</span>
+      <input type="range" data-ctrl="cols" min="10" max="16" step="1" value="12">
+    </label>
+    <label class="face-ctrl-item">
+      <span>RANGE</span>
+      <input type="range" data-ctrl="range" min="120" max="560" step="20" value="300">
+    </label>
+    <label class="face-ctrl-item">
+      <span>TINT</span>
+      <input type="range" data-ctrl="hue" min="0" max="360" value="0">
+    </label>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const containers = document.querySelectorAll('.face-sprite-embed');
+
+    const poses = {
+      center: 'https://omairlab.com/wp-content/uploads/2026/12/omair1-Copy.png',
+      up: 'https://omairlab.com/wp-content/uploads/2026/12/omair2-Copy.png',
+      down: 'https://omairlab.com/wp-content/uploads/2026/12/omairdown-Copy.png',
+      left: 'https://omairlab.com/wp-content/uploads/2026/12/omairleft-Copy.png',
+      right: 'https://omairlab.com/wp-content/uploads/2026/12/omairright-Copy.png'
+    };
+
+    const poseUrls = {
+      center: `url("${poses.center}")`,
+      up: `url("${poses.up}")`,
+      down: `url("${poses.down}")`,
+      left: `url("${poses.left}")`,
+      right: `url("${poses.right}")`
+    };
+
+    // Preload all 5 directional portraits into browser memory so switching is instantaneous with zero flicker
+    Object.keys(poses).forEach((key) => {
+      const pre = new Image();
+      pre.src = poses[key];
+    });
+
+    containers.forEach((container) => {
+      if (container.dataset.faceGridInitialized) return;
+      container.dataset.faceGridInitialized = 'true';
+
+      const grid = container.querySelector('.face-sprite-grid');
+      const colsInput = container.querySelector('[data-ctrl="cols"]');
+      const rangeInput = container.querySelector('[data-ctrl="range"]');
+      const hueInput = container.querySelector('[data-ctrl="hue"]');
+
+      const state = {
+        cols: 12,
+        range: 300,
+        hue: 0,
+        mx: -9999,
+        my: -9999,
+        cells: []
+      };
+
+      const buildGrid = () => {
+        grid.innerHTML = '';
+        state.cells = [];
+
+        const bounds = container.getBoundingClientRect();
+        const w = bounds.width || 1200;
+        const h = bounds.height || 800;
+        const cols = state.cols;
+        const cellW = w / cols;
+        const rows = Math.max(10, Math.ceil(h / cellW));
+        const total = cols * rows;
+
+        grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+
+        Array.from({ length: total }, (_, i) => i).forEach(() => {
+          const cell = document.createElement('div');
+          cell.className = 'face-cell';
+          cell.style.backgroundImage = poseUrls.center;
+          if (state.hue > 0) {
+            cell.style.filter = `hue-rotate(${state.hue}deg)`;
+          }
+          grid.appendChild(cell);
+          state.cells.push({ el: cell, cx: 0, cy: 0, lastPose: 'center' });
+        });
+
+        measureCells();
+      };
+
+      const measureCells = () => {
+        state.cells.forEach((item) => {
+          const r = item.el.getBoundingClientRect();
+          item.cx = r.left + r.width * 0.5;
+          item.cy = r.top + r.height * 0.5;
+        });
+      };
+
+      colsInput.addEventListener('input', (e) => {
+        state.cols = Number(e.target.value);
+        buildGrid();
+      });
+
+      rangeInput.addEventListener('input', (e) => {
+        state.range = Number(e.target.value);
+      });
+
+      hueInput.addEventListener('input', (e) => {
+        state.hue = Number(e.target.value);
+        const filterVal = state.hue > 0 ? `hue-rotate(${state.hue}deg)` : 'none';
+        state.cells.forEach((item) => {
+          item.el.style.filter = filterVal;
+        });
+      });
+
+      container.addEventListener('pointermove', (e) => {
+        state.mx = e.clientX;
+        state.my = e.clientY;
+      }, { passive: true });
+
+      container.addEventListener('pointerleave', () => {
+        state.mx = -9999;
+        state.my = -9999;
+      });
+
+      window.addEventListener('resize', () => {
+        buildGrid();
+      });
+
+      window.addEventListener('scroll', measureCells, { passive: true });
+
+      buildGrid();
+
+      const updateFaces = () => {
+        const threshold = state.range * 0.16;
+
+        state.cells.forEach((item) => {
+          let pose = 'center';
+
+          if (state.mx > -5000) {
+            const dx = state.mx - item.cx;
+            const dy = state.my - item.cy;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist > threshold) {
+              if (Math.abs(dx) >= Math.abs(dy)) {
+                pose = dx >= 0 ? 'right' : 'left';
+              } else {
+                pose = dy >= 0 ? 'down' : 'up';
+              }
+            }
+          }
+
+          if (pose !== item.lastPose) {
+            item.lastPose = pose;
+            item.el.style.backgroundImage = poseUrls[pose];
+          }
+        });
+
+        requestAnimationFrame(updateFaces);
+      };
+
+      updateFaces();
+    });
+  })();
+</script>
